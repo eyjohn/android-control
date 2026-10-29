@@ -250,11 +250,13 @@ class WebRtcClient(
     }
 
     private suspend fun handleRpcMessage(channel: DataChannel, text: String) {
-        lastTrafficTime.set(System.currentTimeMillis())
         val req = try {
             json.decodeFromString<RpcRequest>(text)
         } catch (_: Exception) {
             return
+        }
+        if (req.method != "ping") {
+            lastTrafficTime.set(System.currentTimeMillis())
         }
 
         if (req.method == "session.teardown") {
@@ -299,7 +301,9 @@ class WebRtcClient(
         val resBytes = resJson.toByteArray(StandardCharsets.UTF_8)
         val buffer = DataChannel.Buffer(ByteBuffer.wrap(resBytes), false)
         channel.send(buffer)
-        lastTrafficTime.set(System.currentTimeMillis())
+        if (req.method != "ping") {
+            lastTrafficTime.set(System.currentTimeMillis())
+        }
     }
 
     suspend fun sendTeardownNotice(): Boolean = withContext(Dispatchers.IO) {

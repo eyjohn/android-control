@@ -63,15 +63,16 @@ class ControlDaemon:
         self.start_time: float = 0
         self.device_info: Dict[str, Any] = {}
         self._running = False
+        self._tearing_down_rtc = False
         self._stop_event: asyncio.Event = asyncio.Event()
         self._connect_lock = asyncio.Lock()
 
     def _on_host_state_change(self, state: str) -> None:
-        if state in ("failed", "closed") and self._running:
+        if state in ("failed", "closed") and self._running and not self._tearing_down_rtc:
             asyncio.create_task(self.stop())
 
     def _on_channel_close(self) -> None:
-        if self._running:
+        if self._running and not self._tearing_down_rtc:
             asyncio.create_task(self.stop())
 
     def _touch_activity(self) -> None:
@@ -203,25 +204,33 @@ class ControlDaemon:
 
     async def _teardown_rtc(self) -> None:
         """Cleanly tears down WebRTC connection while preserving session IPC."""
+        self._tearing_down_rtc = True
         try:
-            await self.host.send_rpc("session.teardown", {}, timeout=2.0)
-        except Exception:
-            pass
-        try:
-            subprocess.run(["adb", "disconnect", f"127.0.0.1:{self.adb_port}"], capture_output=True)
-            await self.adb_bridge.stop()
-        except Exception:
-            pass
-        await self.host.close()
-        self.host = WebRtcHost(
-            ice_servers=self.ice_servers,
-            on_state_change=self._on_host_state_change,
-            on_channel_close=self._on_channel_close,
-        )
-        self.adb_bridge = AdbWebRtcBridge(
-            self.host, local_port=self.adb_port, on_activity=self._touch_activity
-        )
-        self._save_state()
+            try:
+                await self.host.send_rpc("session.teardown", {}, timeout=2.0)
+            except Exception:
+                pass
+            try:
+                await asyncio.to_thread(
+                    subprocess.run,
+                    ["adb", "disconnect", f"127.0.0.1:{self.adb_port}"],
+                    capture_output=True,
+                )
+                await self.adb_bridge.stop()
+            except Exception:
+                pass
+            await self.host.close()
+            self.host = WebRtcHost(
+                ice_servers=self.ice_servers,
+                on_state_change=self._on_host_state_change,
+                on_channel_close=self._on_channel_close,
+            )
+            self.adb_bridge = AdbWebRtcBridge(
+                self.host, local_port=self.adb_port, on_activity=self._touch_activity
+            )
+            self._save_state()
+        finally:
+            self._tearing_down_rtc = False
 
     async def _connect_on_demand(self) -> None:
         """Wakes device app and connects WebRTC on demand."""
@@ -253,8 +262,10 @@ class ControlDaemon:
             if chosen_mode == "adb":
                 try:
                     await self.adb_bridge.start()
-                    subprocess.run(
-                        ["adb", "connect", f"127.0.0.1:{self.adb_port}"], capture_output=True
+                    await asyncio.to_thread(
+                        subprocess.run,
+                        ["adb", "connect", f"127.0.0.1:{self.adb_port}"],
+                        capture_output=True,
                     )
                 except Exception:
                     pass
@@ -336,7 +347,11 @@ class ControlDaemon:
         self._running = False
         self._stop_event.set()
         try:
-            subprocess.run(["adb", "disconnect", f"127.0.0.1:{self.adb_port}"], capture_output=True)
+            await asyncio.to_thread(
+                subprocess.run,
+                ["adb", "disconnect", f"127.0.0.1:{self.adb_port}"],
+                capture_output=True,
+            )
             await self.adb_bridge.stop()
         except Exception:
             pass

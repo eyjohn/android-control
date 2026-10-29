@@ -609,7 +609,8 @@ def _run_adb_proxy(
 
             if auto_connect:
                 rprint(f"[bold cyan]==>[/] Auto-connecting local ADB to 127.0.0.1:{port}...")
-                res = subprocess.run(
+                res = await asyncio.to_thread(
+                    subprocess.run,
                     ["adb", "connect", f"127.0.0.1:{port}"],
                     capture_output=True,
                     text=True,

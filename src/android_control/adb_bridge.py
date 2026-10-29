@@ -46,6 +46,20 @@ class AdbWebRtcBridge:
 
         dc = self.host.create_adb_channel(conn_id)
         dc_open_event = asyncio.Event()
+        write_queue: asyncio.Queue[Optional[bytes]] = asyncio.Queue()
+
+        async def _socket_writer() -> None:
+            try:
+                while True:
+                    data = await write_queue.get()
+                    if data is None or writer.is_closing():
+                        break
+                    writer.write(data)
+                    await writer.drain()
+            except Exception:
+                pass
+
+        writer_task = asyncio.create_task(_socket_writer())
 
         @dc.on("open")
         def on_open():
@@ -57,11 +71,11 @@ class AdbWebRtcBridge:
                 self.on_activity()
             if not writer.is_closing():
                 data = message.encode("utf-8") if isinstance(message, str) else message
-                writer.write(data)
-                asyncio.create_task(writer.drain())
+                write_queue.put_nowait(data)
 
         @dc.on("close")
         def on_close():
+            write_queue.put_nowait(None)
             if not writer.is_closing():
                 writer.close()
 
@@ -82,6 +96,8 @@ class AdbWebRtcBridge:
         except Exception:
             pass
         finally:
+            write_queue.put_nowait(None)
+            writer_task.cancel()
             writer.close()
             try:
                 await writer.wait_closed()

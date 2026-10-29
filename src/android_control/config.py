@@ -176,17 +176,19 @@ def load_local_config() -> list[Dict[str, Any]]:
     """
     cwd = Path.cwd()
 
-    # 1. Load .env files if TURN_SERVER not already in environment
-    if not (os.getenv("TURN_SERVER") or os.getenv("TURN_SERVERS")):
+    # 1. Load .env files if any core config is missing in environment
+    required_keys = ("FIREBASE_DATABASE_URL", "FIREBASE_API_KEY", "FIREBASE_WEB_CLIENT_ID")
+    if not all(os.getenv(k) for k in required_keys) or not (
+        os.getenv("TURN_SERVER") or os.getenv("TURN_SERVERS")
+    ):
         env_candidates = [
             cwd / ".env",
             cwd.parent / ".env",
             Path.home() / ".config" / "android-control" / ".env",
         ]
         for candidate in env_candidates:
-            if candidate.is_file() and load_env_file(candidate):
-                if os.getenv("TURN_SERVER") or os.getenv("TURN_SERVERS"):
-                    break
+            if candidate.is_file():
+                load_env_file(candidate)
 
     # 2. Search for turn.json and *.turn.json files in cwd, parent, ~/.config/android-control
     found_servers: list[Dict[str, Any]] = []
