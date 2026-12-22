@@ -7,6 +7,7 @@ import base64
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -134,9 +135,11 @@ def get_backend(driver: Optional[str] = None):
                 adb_port = state.get("adb_port", 55555)
                 if chosen == "adb":
                     adb_webrtc = AdbDriver(serial=f"127.0.0.1:{adb_port}")
-                    if adb_webrtc.is_connected():
-                        return "adb"
-                return "daemon"
+                    for _ in range(10):
+                        if adb_webrtc.is_connected():
+                            return "adb"
+                        time.sleep(0.2)
+                    return "adb"
             except Exception:
                 pass
         return "daemon"

@@ -5,8 +5,11 @@ import android.content.Intent
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import com.evdev.androidcontrol.adb.LocalAdbManager
+import com.evdev.androidcontrol.model.AdbTransportState
 import com.evdev.androidcontrol.model.ControlMode
 import com.evdev.androidcontrol.model.SessionPayload
 import com.evdev.androidcontrol.rtc.WebRtcClient
@@ -56,11 +59,42 @@ class SessionManager private constructor(private val context: Context) {
     private val _isConnectionsEnabled = MutableStateFlow(true)
     val isConnectionsEnabled: StateFlow<Boolean> = _isConnectionsEnabled.asStateFlow()
 
+    private val _autoStartOnBoot = MutableStateFlow(true)
+    val autoStartOnBoot: StateFlow<Boolean> = _autoStartOnBoot.asStateFlow()
+
+    private val _isBatteryOptimizationIgnored = MutableStateFlow(false)
+    val isBatteryOptimizationIgnored: StateFlow<Boolean> = _isBatteryOptimizationIgnored.asStateFlow()
+
     private val _isAdbReachable = MutableStateFlow<Boolean?>(null)
     val isAdbReachable: StateFlow<Boolean?> = _isAdbReachable.asStateFlow()
 
     private val _isDevOptionsEnabled = MutableStateFlow(false)
     val isDevOptionsEnabled: StateFlow<Boolean> = _isDevOptionsEnabled.asStateFlow()
+
+    private val _isPort5555Open = MutableStateFlow(false)
+    val isPort5555Open: StateFlow<Boolean> = _isPort5555Open.asStateFlow()
+
+    private val _adbTransportState = MutableStateFlow(AdbTransportState.OFF)
+    val adbTransportState: StateFlow<AdbTransportState> = _adbTransportState.asStateFlow()
+
+    private val _isLocalAdbPaired = MutableStateFlow(
+        context.getSharedPreferences("adb_local", Context.MODE_PRIVATE).getBoolean("is_paired", false)
+    )
+    val isLocalAdbPaired: StateFlow<Boolean> = _isLocalAdbPaired.asStateFlow()
+
+    private val _adbTlsPortFlow = MutableStateFlow(-1)
+    val adbTlsPortFlow: StateFlow<Int> = _adbTlsPortFlow.asStateFlow()
+
+    private val _adbPairingPort = MutableStateFlow<Int?>(null)
+    val adbPairingPort: StateFlow<Int?> = _adbPairingPort.asStateFlow()
+
+    private val _localAdbMessage = MutableStateFlow<String?>(null)
+    val localAdbMessage: StateFlow<String?> = _localAdbMessage.asStateFlow()
+
+    private val _isLocalAdbBusy = MutableStateFlow(false)
+    val isLocalAdbBusy: StateFlow<Boolean> = _isLocalAdbBusy.asStateFlow()
+
+    private val localAdbManager: LocalAdbManager by lazy { LocalAdbManager.getInstance(context) }
 
     private val _rxBytes = MutableStateFlow(0L)
     val rxBytes: StateFlow<Long> = _rxBytes.asStateFlow()
@@ -93,9 +127,11 @@ class SessionManager private constructor(private val context: Context) {
     init {
         val prefsControl = context.getSharedPreferences("prefs_control", Context.MODE_PRIVATE)
         _isConnectionsEnabled.value = prefsControl.getBoolean("connections_enabled", true)
+        _autoStartOnBoot.value = prefsControl.getBoolean("auto_start_on_boot", true)
 
         val prefsAdb = context.getSharedPreferences("adb_state", Context.MODE_PRIVATE)
         adbTlsPort = prefsAdb.getInt("tls_port", -1)
+        _adbTlsPortFlow.value = adbTlsPort
 
         val prefsAuth = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
         val savedEmail = prefsAuth.getString("user_email", null)
@@ -115,6 +151,7 @@ class SessionManager private constructor(private val context: Context) {
             }
         }
 
+        checkBatteryOptimization()
         checkAdbStatus()
         startAdbNsdMonitor()
         updateKeepAliveService()
@@ -191,7 +228,8 @@ class SessionManager private constructor(private val context: Context) {
     // R7: Instant poll trigger for wake deep links
     fun pollNow() {
         scope.launch {
-            checkAdbStatus()
+            checkBatteryOptimization()
+        checkAdbStatus()
             val email = _currentUserEmail.value
             if (_isConnectionsEnabled.value && !email.isNullOrBlank()) {
                 val pollRes = firebaseSignaling.pollPendingOffer()
@@ -229,6 +267,21 @@ class SessionManager private constructor(private val context: Context) {
                 firebaseSignaling.registerDevice(email, modeName)
             }
         }
+    }
+
+    fun setAutoStartOnBoot(enabled: Boolean) {
+        _autoStartOnBoot.value = enabled
+        context.getSharedPreferences("prefs_control", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("auto_start_on_boot", enabled)
+            .apply()
+    }
+
+    fun checkBatteryOptimization(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val ignored = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        _isBatteryOptimizationIgnored.value = ignored
+        return ignored
     }
 
     fun resetAutoMode() {
@@ -278,6 +331,7 @@ class SessionManager private constructor(private val context: Context) {
             if (port > 0) adbTlsPort = port
         }
         val port5555Open = WebRtcClient.checkAdbPort("127.0.0.1", 5555, 300)
+        _isPort5555Open.value = port5555Open
         var tlsPortOpen = false
         if (port > 0) {
             tlsPortOpen = WebRtcClient.checkAdbPort("127.0.0.1", port, 400)
@@ -287,9 +341,30 @@ class SessionManager private constructor(private val context: Context) {
                 saveTlsPort(-1)
             }
         }
-        val reachable = wifiSetting || isNsdAdbWifiActive || port5555Open || tlsPortOpen
+        val wifiActive = wifiSetting || isNsdAdbWifiActive || tlsPortOpen
+        val transportState = when {
+            port5555Open -> AdbTransportState.TCP_5555
+            wifiActive -> AdbTransportState.WIFI_TLS
+            else -> AdbTransportState.OFF
+        }
+        _adbTransportState.value = transportState
+        if (transportState == AdbTransportState.TCP_5555) {
+            KeepAliveService.dismissTcp5555SetupNotification(context)
+        }
+        val reachable = transportState != AdbTransportState.OFF
         _isAdbReachable.value = reachable
         reachable
+    }
+
+    fun checkAndPromptTcp5555AfterBoot() {
+        scope.launch {
+            checkDevOptions()
+            checkWirelessDebugging()
+            autoSelectBestMode()
+            if (_isConnectionsEnabled.value && !_isPort5555Open.value) {
+                KeepAliveService.showTcp5555SetupNotification(context)
+            }
+        }
     }
 
     fun checkAdbStatus() {
@@ -302,10 +377,96 @@ class SessionManager private constructor(private val context: Context) {
 
     private fun saveTlsPort(port: Int) {
         adbTlsPort = port
+        _adbTlsPortFlow.value = port
         context.getSharedPreferences("adb_state", Context.MODE_PRIVATE)
             .edit()
             .putInt("tls_port", port)
             .apply()
+    }
+
+    fun startPairingDiscovery() {
+        _adbPairingPort.value = null
+        localAdbManager.startPairingDiscovery { port ->
+            _adbPairingPort.value = port
+            KeepAliveService.showPairingNotification(
+                context,
+                statusText = "Reply with the 6-digit pairing code.",
+                detectedPort = port,
+                includeReplyAction = true
+            )
+        }
+    }
+
+    fun startNotificationPairing() {
+        _localAdbMessage.value = "Use the ADB Pairing notification after tapping 'Pair device with pairing code'."
+        KeepAliveService.showPairingNotification(
+            context,
+            statusText = "Tap 'Pair device with pairing code', then reply here with the 6-digit code.",
+            detectedPort = null,
+            includeReplyAction = true
+        )
+        startPairingDiscovery()
+    }
+
+    fun stopPairingDiscovery() {
+        localAdbManager.stopPairingDiscovery()
+    }
+
+    fun clearLocalAdbMessage() {
+        _localAdbMessage.value = null
+    }
+
+    fun pairLocalAdb(port: Int?, code: String, onDone: (Boolean) -> Unit = {}) {
+        val targetPort = port ?: _adbPairingPort.value ?: -1
+        _isLocalAdbBusy.value = true
+        _localAdbMessage.value = "Pairing..."
+        scope.launch {
+            val result = localAdbManager.pairDevice(port = targetPort, code = code)
+            _isLocalAdbBusy.value = false
+            result.fold(
+                onSuccess = {
+                    _isLocalAdbPaired.value = true
+                    _localAdbMessage.value = "Paired! Tap 'Switch to TCP 5555'."
+                    onDone(true)
+                },
+                onFailure = { err ->
+                    _localAdbMessage.value = err.message ?: "Pairing failed"
+                    onDone(false)
+                }
+            )
+        }
+    }
+
+    fun resetLocalAdbPairing() {
+        localAdbManager.clearPairing()
+        _isLocalAdbPaired.value = false
+        _localAdbMessage.value = "Pairing cleared."
+    }
+
+    fun switchAdbToTcp5555() {
+        _isLocalAdbBusy.value = true
+        _localAdbMessage.value = "Switching adbd to TCP 5555..."
+        scope.launch {
+            val result = localAdbManager.switchToTcp5555(tlsPort = adbTlsPort)
+            result.fold(
+                onSuccess = {
+                    // adbd restarts briefly after tcpip:5555
+                    delay(1200)
+                    checkWirelessDebugging()
+                    autoSelectBestMode()
+                    _isLocalAdbBusy.value = false
+                    _localAdbMessage.value = if (_isPort5555Open.value) {
+                        "TCP 5555 active until reboot."
+                    } else {
+                        "Sent tcpip:5555 — checking port..."
+                    }
+                },
+                onFailure = { err ->
+                    _isLocalAdbBusy.value = false
+                    _localAdbMessage.value = err.message ?: "Failed to switch to TCP 5555"
+                }
+            )
+        }
     }
 
     fun startAdbNsdMonitor() {
@@ -335,7 +496,8 @@ class SessionManager private constructor(private val context: Context) {
                                 override fun onServiceLost() {
                                     isNsdAdbWifiActive = false
                                     saveTlsPort(-1)
-                                    checkAdbStatus()
+                                    checkBatteryOptimization()
+        checkAdbStatus()
                                 }
                                 override fun onServiceInfoCallbackUnregistered() {}
                             }
@@ -349,7 +511,8 @@ class SessionManager private constructor(private val context: Context) {
                 override fun onServiceLost(service: NsdServiceInfo) {
                     isNsdAdbWifiActive = false
                     saveTlsPort(-1)
-                    checkAdbStatus()
+                    checkBatteryOptimization()
+        checkAdbStatus()
                 }
                 override fun onDiscoveryStopped(serviceType: String) {}
                 override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { nsdDiscoveryListener = null }

@@ -130,6 +130,11 @@ class ControlDaemon:
         if self.device_info.get("mode") == "adb":
             try:
                 await self.adb_bridge.start()
+                await asyncio.to_thread(
+                    subprocess.run,
+                    ["adb", "connect", f"127.0.0.1:{self.adb_port}"],
+                    capture_output=True,
+                )
             except Exception:
                 pass
 

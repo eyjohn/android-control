@@ -110,6 +110,11 @@ dependencies {
     // WebRTC
     implementation("io.getstream:stream-webrtc-android:1.3.10")
 
+    // Loopback ADB TLS pairing & TCP 5555 switch
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
+
     // Serialization & Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

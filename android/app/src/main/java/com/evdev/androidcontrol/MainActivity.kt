@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -106,10 +107,18 @@ class MainActivity : ComponentActivity() {
                 val isConnected by sessionManager.isConnected.collectAsState()
                 val sessionStatus by sessionManager.sessionStatus.collectAsState()
                 val isConnectionsEnabled by sessionManager.isConnectionsEnabled.collectAsState()
+                val autoStartOnBoot by sessionManager.autoStartOnBoot.collectAsState()
+                val isBatteryOptimizationIgnored by sessionManager.isBatteryOptimizationIgnored.collectAsState()
                 val controlMode by sessionManager.controlMode.collectAsState()
                 val isUserModeOverride by sessionManager.isUserModeOverride.collectAsState()
                 val isAdbReachable by sessionManager.isAdbReachable.collectAsState()
                 val isDevOptionsEnabled by sessionManager.isDevOptionsEnabled.collectAsState()
+                val isPort5555Open by sessionManager.isPort5555Open.collectAsState()
+                val adbTransportState by sessionManager.adbTransportState.collectAsState()
+                val isLocalAdbPaired by sessionManager.isLocalAdbPaired.collectAsState()
+                val adbTlsPort by sessionManager.adbTlsPortFlow.collectAsState()
+                val localAdbMessage by sessionManager.localAdbMessage.collectAsState()
+                val isLocalAdbBusy by sessionManager.isLocalAdbBusy.collectAsState()
                 val rxBytes by sessionManager.rxBytes.collectAsState()
                 val txBytes by sessionManager.txBytes.collectAsState()
 
@@ -120,11 +129,35 @@ class MainActivity : ComponentActivity() {
                     onLogout = { sessionManager.logout() },
                     isConnectionsEnabled = isConnectionsEnabled,
                     onToggleConnections = { sessionManager.setConnectionsEnabled(it) },
+                    autoStartOnBoot = autoStartOnBoot,
+                    onToggleAutoStart = { sessionManager.setAutoStartOnBoot(it) },
+                    isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+                    onRequestIgnoreBatteryOptimization = {
+                        try {
+                            val reqIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                            startActivity(reqIntent)
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            } catch (_: Exception) {}
+                        }
+                    },
                     controlMode = controlMode,
                     onModeChange = { sessionManager.setControlMode(it, isManual = true) },
                     sessionStatus = sessionStatus,
                     isAdbReachable = isAdbReachable,
                     isDevOptionsEnabled = isDevOptionsEnabled,
+                    isPort5555Open = isPort5555Open,
+                    adbTransportState = adbTransportState,
+                    isLocalAdbPaired = isLocalAdbPaired,
+                    adbTlsPort = adbTlsPort,
+                    localAdbMessage = localAdbMessage,
+                    isLocalAdbBusy = isLocalAdbBusy,
+                    onStartNotificationPairing = { sessionManager.startNotificationPairing() },
+                    onSwitchToTcp5555 = { sessionManager.switchAdbToTcp5555() },
+                    onResetLocalAdbPairing = { sessionManager.resetLocalAdbPairing() },
                     rxBytes = rxBytes,
                     txBytes = txBytes,
                     onDisconnect = { sessionManager.disconnectSession(clearApproval = true) },
@@ -138,6 +171,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         sessionManager.checkAdbStatus()
+        sessionManager.checkBatteryOptimization()
         com.evdev.androidcontrol.service.KeepAliveService.startIfNeeded(applicationContext)
     }
 

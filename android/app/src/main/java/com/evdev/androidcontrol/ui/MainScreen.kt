@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.evdev.androidcontrol.model.AdbTransportState
 import com.evdev.androidcontrol.model.ControlMode
 import com.evdev.androidcontrol.model.SessionPayload
 import com.evdev.androidcontrol.service.ControlAccessibilityService
@@ -43,11 +44,24 @@ fun MainScreen(
     onLogout: () -> Unit,
     isConnectionsEnabled: Boolean,
     onToggleConnections: (Boolean) -> Unit,
+    autoStartOnBoot: Boolean = true,
+    onToggleAutoStart: (Boolean) -> Unit = {},
+    isBatteryOptimizationIgnored: Boolean = false,
+    onRequestIgnoreBatteryOptimization: () -> Unit = {},
     controlMode: ControlMode,
     onModeChange: (ControlMode) -> Unit,
     sessionStatus: String,
     isAdbReachable: Boolean?,
     isDevOptionsEnabled: Boolean = false,
+    isPort5555Open: Boolean = false,
+    adbTransportState: AdbTransportState = AdbTransportState.OFF,
+    isLocalAdbPaired: Boolean = false,
+    adbTlsPort: Int = -1,
+    localAdbMessage: String? = null,
+    isLocalAdbBusy: Boolean = false,
+    onStartNotificationPairing: () -> Unit = {},
+    onSwitchToTcp5555: () -> Unit = {},
+    onResetLocalAdbPairing: () -> Unit = {},
     rxBytes: Long,
     txBytes: Long,
     onDisconnect: () -> Unit,
@@ -223,7 +237,7 @@ fun MainScreen(
                 }
             }
 
-            // 2. Global Enable/Disable Remote Control Switch
+            // 2. Global Enable/Disable Remote Control Switch & Background Readiness
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -238,65 +252,160 @@ fun MainScreen(
                     BorderStroke(1.dp, if (dark) Color(0xFF22C55E).copy(alpha = 0.5f) else Color(0xFF81C784))
                 } else null
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Remote Control",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (isConnected) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFF22C55E).copy(alpha = 0.2f),
-                                    border = BorderStroke(1.dp, Color(0xFF22C55E))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Remote Control",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isConnected) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0xFF22C55E).copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, Color(0xFF22C55E))
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF22C55E))
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "CONNECTED",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (dark) Color(0xFF4ADE80) else Color(0xFF15803D),
-                                            maxLines = 1
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFF22C55E))
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = "CONNECTED",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (dark) Color(0xFF4ADE80) else Color(0xFF15803D),
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (isConnectionsEnabled) "Enabled" else "Disabled",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isConnectionsEnabled) "Enabled" else "Disabled",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Switch(
+                            checked = isConnectionsEnabled,
+                            onCheckedChange = onToggleConnections
                         )
                     }
-                    Switch(
-                        checked = isConnectionsEnabled,
-                        onCheckedChange = onToggleConnections
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
+
+                    // Auto-start on boot
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Auto-start on boot",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Listen automatically when device restarts",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoStartOnBoot,
+                            onCheckedChange = onToggleAutoStart
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    // Battery Optimization status
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Battery Optimization",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (isBatteryOptimizationIgnored) {
+                                    "Unrestricted (background listening allowed)"
+                                } else {
+                                    "Restricted (OS may kill standby listener)"
+                                },
+                                fontSize = 12.sp,
+                                color = if (isBatteryOptimizationIgnored) {
+                                    if (dark) Color(0xFF4ADE80) else Color(0xFF15803D)
+                                } else {
+                                    if (dark) Color(0xFFFBBF24) else Color(0xFFD97706)
+                                }
+                            )
+                        }
+                        if (!isBatteryOptimizationIgnored) {
+                            Button(
+                                onClick = onRequestIgnoreBatteryOptimization,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (dark) Color(0xFFD97706) else Color(0xFFF59E0B)
+                                )
+                            ) {
+                                Text("Unrestrict", fontSize = 12.sp)
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = (if (dark) Color(0xFF22C55E) else Color(0xFF16A34A)).copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, if (dark) Color(0xFF22C55E) else Color(0xFF16A34A))
+                            ) {
+                                Text(
+                                    text = "Unrestricted",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (dark) Color(0xFF4ADE80) else Color(0xFF15803D),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -420,19 +529,19 @@ fun MainScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Wireless Debugging: ", fontSize = 13.sp)
+                                Text("ADB Transport: ", fontSize = 13.sp)
                                 Text(
-                                    text = when (isAdbReachable) {
-                                        true -> "Enabled"
-                                        false -> "Disabled"
-                                        null -> "Checking..."
+                                    text = when (adbTransportState) {
+                                        AdbTransportState.OFF -> "Off"
+                                        AdbTransportState.WIFI_TLS -> "Wi-Fi TLS"
+                                        AdbTransportState.TCP_5555 -> "TCP 5555"
                                     },
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = when (isAdbReachable) {
-                                        true -> if (dark) Color(0xFF81C784) else Color(0xFF2E7D32)
-                                        false -> if (dark) Color(0xFFFFB74D) else Color(0xFFE65100)
-                                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = when (adbTransportState) {
+                                        AdbTransportState.OFF -> if (dark) Color(0xFFFFB74D) else Color(0xFFE65100)
+                                        AdbTransportState.WIFI_TLS -> if (dark) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
+                                        AdbTransportState.TCP_5555 -> if (dark) Color(0xFF4ADE80) else Color(0xFF15803D)
                                     }
                                 )
                             }
@@ -446,12 +555,14 @@ fun MainScreen(
                             }
                         }
 
-                        if (isAdbReachable == false) {
+                        if (adbTransportState == AdbTransportState.OFF) {
                             Spacer(modifier = Modifier.height(10.dp))
                             val warningText = if (!isDevOptionsEnabled) {
-                                "⚠ Dev Options disabled. Tap Dev Options."
+                                "⚠ Enable Dev Options & Wireless Debugging."
+                            } else if (isLocalAdbPaired) {
+                                "⚠ Enable Wireless Debugging briefly, then switch to 5555."
                             } else {
-                                "⚠ Wireless Debugging inactive. Tap Dev Options."
+                                "⚠ Enable Wireless Debugging, then Pair once."
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -466,9 +577,107 @@ fun MainScreen(
                                         text = warningText,
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                            }
+                        }
+
+                        // Self-contained loopback ADB TLS pairing & TCP 5555 switch
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        adbTransportState == AdbTransportState.TCP_5555 || isPort5555Open -> "5555 Active — safe to turn Wi-Fi debug off"
+                                        isLocalAdbPaired && adbTransportState == AdbTransportState.WIFI_TLS -> "Ready to switch to TCP 5555"
+                                        isLocalAdbPaired -> "Loopback ADB: Paired"
+                                        else -> "Loopback ADB: Not paired (one-time)"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        adbTransportState == AdbTransportState.TCP_5555 || isPort5555Open -> if (dark) Color(0xFF4ADE80) else Color(0xFF15803D)
+                                        isLocalAdbPaired && adbTransportState == AdbTransportState.WIFI_TLS -> if (dark) Color(0xFF60A5FA) else Color(0xFF1D4ED8)
+                                        isLocalAdbPaired -> MaterialTheme.colorScheme.onSurface
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                if (!localAdbMessage.isNullOrBlank()) {
+                                    Text(
+                                        text = localAdbMessage,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            when {
+                                isPort5555Open -> {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = (if (dark) Color(0xFF22C55E) else Color(0xFF16A34A)).copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, if (dark) Color(0xFF22C55E) else Color(0xFF16A34A))
+                                    ) {
+                                        Text(
+                                            text = "5G + Wi-Fi",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (dark) Color(0xFF4ADE80) else Color(0xFF15803D),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                !isLocalAdbPaired -> {
+                                    Button(
+                                        onClick = {
+                                            onStartNotificationPairing()
+                                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                                        },
+                                        enabled = !isLocalAdbBusy,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("Pair", fontSize = 12.sp)
+                                    }
+                                }
+                                else -> {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = onResetLocalAdbPairing,
+                                            enabled = !isLocalAdbBusy,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text("Re-pair", fontSize = 11.sp)
+                                        }
+                                        if (adbTransportState == AdbTransportState.OFF) {
+                                            Button(
+                                                onClick = {
+                                                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text("Setup 5555", fontSize = 12.sp)
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = onSwitchToTcp5555,
+                                                enabled = !isLocalAdbBusy && (adbTransportState == AdbTransportState.WIFI_TLS || adbTlsPort > 0),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    if (isLocalAdbBusy) "..." else "Switch 5555",
+                                                    fontSize = 12.sp
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
