@@ -62,6 +62,9 @@ class SessionManager private constructor(private val context: Context) {
     private val _autoStartOnBoot = MutableStateFlow(true)
     val autoStartOnBoot: StateFlow<Boolean> = _autoStartOnBoot.asStateFlow()
 
+    private val _promptTcp5555OnBoot = MutableStateFlow(true)
+    val promptTcp5555OnBoot: StateFlow<Boolean> = _promptTcp5555OnBoot.asStateFlow()
+
     private val _isBatteryOptimizationIgnored = MutableStateFlow(false)
     val isBatteryOptimizationIgnored: StateFlow<Boolean> = _isBatteryOptimizationIgnored.asStateFlow()
 
@@ -128,6 +131,7 @@ class SessionManager private constructor(private val context: Context) {
         val prefsControl = context.getSharedPreferences("prefs_control", Context.MODE_PRIVATE)
         _isConnectionsEnabled.value = prefsControl.getBoolean("connections_enabled", true)
         _autoStartOnBoot.value = prefsControl.getBoolean("auto_start_on_boot", true)
+        _promptTcp5555OnBoot.value = prefsControl.getBoolean("prompt_tcp_5555_on_boot", true)
 
         val prefsAdb = context.getSharedPreferences("adb_state", Context.MODE_PRIVATE)
         adbTlsPort = prefsAdb.getInt("tls_port", -1)
@@ -277,6 +281,17 @@ class SessionManager private constructor(private val context: Context) {
             .apply()
     }
 
+    fun setPromptTcp5555OnBoot(enabled: Boolean) {
+        _promptTcp5555OnBoot.value = enabled
+        context.getSharedPreferences("prefs_control", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("prompt_tcp_5555_on_boot", enabled)
+            .apply()
+        if (!enabled) {
+            KeepAliveService.dismissTcp5555SetupNotification(context)
+        }
+    }
+
     fun checkBatteryOptimization(): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignored = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
@@ -356,13 +371,13 @@ class SessionManager private constructor(private val context: Context) {
         reachable
     }
 
-    fun checkAndPromptTcp5555AfterBoot() {
+    fun checkAndPromptTcp5555AfterBoot(promptText: String? = null) {
         scope.launch {
             checkDevOptions()
             checkWirelessDebugging()
             autoSelectBestMode()
-            if (_isConnectionsEnabled.value && !_isPort5555Open.value) {
-                KeepAliveService.showTcp5555SetupNotification(context)
+            if (_isConnectionsEnabled.value && _promptTcp5555OnBoot.value && !_isPort5555Open.value) {
+                KeepAliveService.showTcp5555SetupNotification(context, promptText)
             }
         }
     }

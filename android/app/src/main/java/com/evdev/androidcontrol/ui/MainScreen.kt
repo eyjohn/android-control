@@ -46,6 +46,8 @@ fun MainScreen(
     onToggleConnections: (Boolean) -> Unit,
     autoStartOnBoot: Boolean = true,
     onToggleAutoStart: (Boolean) -> Unit = {},
+    promptTcp5555OnBoot: Boolean = true,
+    onTogglePromptTcp5555OnBoot: (Boolean) -> Unit = {},
     isBatteryOptimizationIgnored: Boolean = false,
     onRequestIgnoreBatteryOptimization: () -> Unit = {},
     controlMode: ControlMode,
@@ -344,6 +346,37 @@ fun MainScreen(
                         Switch(
                             checked = autoStartOnBoot,
                             onCheckedChange = onToggleAutoStart
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                    // Prompt if TCP 5555 unreachable after restart
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Notify if 5555 offline on boot",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Show (!) alert with setup steps after restart",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = promptTcp5555OnBoot,
+                            onCheckedChange = onTogglePromptTcp5555OnBoot
                         )
                     }
 

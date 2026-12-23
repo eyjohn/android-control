@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Pixel-Aligned Phone Frame (18x22dp, inner screen x:5..19, y:5..19) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 18,1 L 6,1 C 4.34,1 3,2.34 3,4 L 3,20 C 3,21.66 4.34,23 6,23 L 18,23 C 19.66,23 21,21.66 21,20 L 21,4 C 21,2.34 19.66,1 18,1 Z M 19,19 L 5,19 L 5,5 L 19,5 L 19,19 Z" />
+
+    <!-- Pixel-Aligned Speaker Notch (y:2.5..3.5, x:9.5..14.5) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 10,2.5 L 14,2.5 C 14.28,2.5 14.5,2.72 14.5,3 C 14.5,3.28 14.28,3.5 14,3.5 L 10,3.5 C 9.72,3.5 9.5,3.28 9.5,3 C 9.5,2.72 9.72,2.5 10,2.5 Z" />
+
+    <!-- Pixel-Aligned Home Indicator (center 12,21, r=0.8) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 12,20.2 A 0.8,0.8 0 1,0 12,21.8 A 0.8,0.8 0 1,0 12,20.2 Z" />
+
+    <!-- Exclamation Mark (!) Stem inside screen (x:10.75..13.25, y:7..13.2) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 11.75,7 L 12.25,7 C 12.8,7 13.25,7.45 13.25,8 L 13.25,12.2 C 13.25,12.75 12.8,13.2 12.25,13.2 L 11.75,13.2 C 11.2,13.2 10.75,12.75 10.75,12.2 L 10.75,8 C 10.75,7.45 11.2,7 11.75,7 Z" />
+
+    <!-- Exclamation Mark (!) Dot inside screen (center 12,16, r=1.35) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M 12,14.65 A 1.35,1.35 0 1,0 12,17.35 A 1.35,1.35 0 1,0 12,14.65 Z" />
+</vector>

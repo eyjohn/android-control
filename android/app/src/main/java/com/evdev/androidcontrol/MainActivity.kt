@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 val sessionStatus by sessionManager.sessionStatus.collectAsState()
                 val isConnectionsEnabled by sessionManager.isConnectionsEnabled.collectAsState()
                 val autoStartOnBoot by sessionManager.autoStartOnBoot.collectAsState()
+                val promptTcp5555OnBoot by sessionManager.promptTcp5555OnBoot.collectAsState()
                 val isBatteryOptimizationIgnored by sessionManager.isBatteryOptimizationIgnored.collectAsState()
                 val controlMode by sessionManager.controlMode.collectAsState()
                 val isUserModeOverride by sessionManager.isUserModeOverride.collectAsState()
@@ -131,6 +132,8 @@ class MainActivity : ComponentActivity() {
                     onToggleConnections = { sessionManager.setConnectionsEnabled(it) },
                     autoStartOnBoot = autoStartOnBoot,
                     onToggleAutoStart = { sessionManager.setAutoStartOnBoot(it) },
+                    promptTcp5555OnBoot = promptTcp5555OnBoot,
+                    onTogglePromptTcp5555OnBoot = { sessionManager.setPromptTcp5555OnBoot(it) },
                     isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
                     onRequestIgnoreBatteryOptimization = {
                         try {

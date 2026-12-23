@@ -21,6 +21,7 @@ class KeepAliveService : Service() {
         const val OLD_CHANNEL_ID = "android_control_service_channel"
         const val CHANNEL_ID = "android_control_service_channel_v2"
         const val PAIRING_CHANNEL_ID = "android_control_pairing_channel"
+        const val TCP_SETUP_CHANNEL_ID = "android_control_tcp_setup_channel"
         const val NOTIF_ID = 2001
         const val NOTIF_ID_RESUME = 2002
         const val NOTIF_ID_TCP_SETUP = 2003
@@ -58,6 +59,17 @@ class KeepAliveService : Service() {
                     enableVibration(true)
                 }
                 manager?.createNotificationChannel(pairingChannel)
+
+                val tcpSetupChannel = NotificationChannel(
+                    TCP_SETUP_CHANNEL_ID,
+                    "ADB TCP 5555 Setup",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Post-reboot prompt when TCP 5555 is not reachable"
+                    setShowBadge(true)
+                    enableVibration(true)
+                }
+                manager?.createNotificationChannel(tcpSetupChannel)
             }
         }
 
@@ -89,7 +101,7 @@ class KeepAliveService : Service() {
             manager.notify(NOTIF_ID_RESUME, notification)
         }
 
-        fun showTcp5555SetupNotification(context: Context) {
+        fun showTcp5555SetupNotification(context: Context, promptText: String? = null) {
             createNotificationChannel(context)
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
@@ -114,24 +126,39 @@ class KeepAliveService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            val bodyText = promptText?.takeIf { it.isNotBlank() }
+                ?: "TCP 5555 offline after restart. 1) Tap Dev Options → Wireless Debugging ON. 2) Open app → Switch 5555. 3) Turn Wireless Debugging OFF."
+
+            val notification = NotificationCompat.Builder(context, TCP_SETUP_CHANNEL_ID)
                 .setContentTitle("ADB TCP 5555 Offline")
-                .setContentText("Post-reboot: enable Wireless Debugging briefly, then tap TCP 5555 in app.")
-                .setSmallIcon(R.drawable.ic_stat_remote_standby)
+                .setContentText(bodyText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+                .setSmallIcon(R.drawable.ic_stat_adb_warning)
                 .setColor(0xFFF59E0B.toInt())
                 .setContentIntent(openPendingIntent)
+                .setGroup("adb_tcp_setup")
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+                .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
                 .addAction(0, "Dev Options", devOptionsPending)
                 .addAction(0, "Open App", openPendingIntent)
                 .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
 
             manager.notify(NOTIF_ID_TCP_SETUP, notification)
+            // Also reflect the (!) icon directly on the ongoing FGS status bar icon so
+            // Android's auto-grouper cannot hide it behind a generic summary icon.
+            manager.notify(NOTIF_ID, buildNotification(context, isConnected = false, mode = "", showWarning = true))
         }
 
         fun dismissTcp5555SetupNotification(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.cancel(NOTIF_ID_TCP_SETUP)
+            val sm = SessionManager.getInstance(context.applicationContext)
+            manager?.notify(
+                NOTIF_ID,
+                buildNotification(context, isConnected = sm.isConnected.value, mode = sm.controlMode.value.name, showWarning = false)
+            )
         }
 
         fun showPairingNotification(
@@ -236,7 +263,7 @@ class KeepAliveService : Service() {
             context.stopService(intent)
         }
 
-        fun buildNotification(context: Context, isConnected: Boolean, mode: String = ""): Notification {
+        fun buildNotification(context: Context, isConnected: Boolean, mode: String = "", showWarning: Boolean = false): Notification {
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -267,20 +294,30 @@ class KeepAliveService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val title = if (isConnected) "Remote Control Active" else "DroidCtl Standby"
-            val text = if (isConnected) {
-                val modeLabel = if (mode.isNotEmpty()) " ($mode)" else ""
-                "Connected via WebRTC$modeLabel"
-            } else {
-                "Listening for remote requests"
+            val title = when {
+                isConnected -> "Remote Control Active"
+                showWarning -> "TCP 5555 Offline"
+                else -> "DroidCtl Standby"
+            }
+            val text = when {
+                isConnected -> {
+                    val modeLabel = if (mode.isNotEmpty()) " ($mode)" else ""
+                    "Connected via WebRTC$modeLabel"
+                }
+                showWarning -> "Tap to enable Wireless Debugging → Switch 5555"
+                else -> "Listening for remote requests"
             }
 
-            val iconRes = if (isConnected) {
-                R.drawable.ic_stat_remote_connected
-            } else {
-                R.drawable.ic_stat_remote_standby
+            val iconRes = when {
+                isConnected -> R.drawable.ic_stat_remote_connected
+                showWarning -> R.drawable.ic_stat_adb_warning
+                else -> R.drawable.ic_stat_remote_standby
             }
-            val accentColor = if (isConnected) 0xFF22C55E.toInt() else 0xFF64748B.toInt()
+            val accentColor = when {
+                isConnected -> 0xFF22C55E.toInt()
+                showWarning -> 0xFFF59E0B.toInt()
+                else -> 0xFF64748B.toInt()
+            }
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(title)
