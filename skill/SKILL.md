@@ -18,11 +18,17 @@ uv run --project /home/john/git/android-control android-ctl <subcommand>
 
 ## Common Recipes
 
-### 1. Request Phone Session
+### 1. Start Session / ADB Tunnel (Foreground-Blocking)
+Both `request` and `proxy` stay running in the foreground to hold the WebRTC DataChannel open — **run them in the background / separate process** (`IsDaemon=true` or `&`), never block synchronously waiting for exit.
+
 ```bash
+# AccessibilityService session
 scripts/android-ctl request --reason "Verify grocery order" --ttl 10m
+
+# ADB WebRTC tunnel (forwards to 127.0.0.1:55555 and auto-runs adb connect)
+scripts/android-ctl adb proxy --wait 30
 ```
-*Dispatches WebRTC offer via Firebase RTDB to device. Device auto-approves via matching Google Account and handshakes P2P WebRTC DataChannel.*
+*Dispatches WebRTC offer via Firebase RTDB to device. Device auto-approves via matching Google Account and handshakes P2P WebRTC DataChannel. Wait for `adb devices` to show `127.0.0.1:55555 device` (or `status` to show online) before running follow-up commands; kill the tunnel process when done.*
 
 ### 2. Check Connection Status
 ```bash
